@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "952252896342",
+    "project_id": "reservacampus-5389a",
+    "storage_bucket": "reservacampus-5389a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:952252896342:android:1d1a1d5708f3340b1797f7",
+        "android_client_info": {
+          "package_name": "com.example.reservation_salles"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDfIBDFHwGUccedKyllYDp4QINlQW_ge54"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
