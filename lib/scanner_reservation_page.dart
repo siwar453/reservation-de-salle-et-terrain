@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:image_picker/image_picker.dart';
 
 class ScannerReservationPage extends StatefulWidget {
   const ScannerReservationPage({super.key});
@@ -14,6 +15,10 @@ class _ScannerReservationPageState
     extends State<ScannerReservationPage> {
   bool traitementEnCours = false;
 
+  final MobileScannerController controller =
+  MobileScannerController();
+
+  // Vérifier la réservation dans Firebase
   Future<void> verifierReservation(String id) async {
     if (traitementEnCours) return;
 
@@ -54,7 +59,9 @@ class _ScannerReservationPageState
       final maintenant = DateTime.now();
 
       if (maintenant.isBefore(debut) ||
-          maintenant.isAfter(debut.add(const Duration(minutes: 15)))) {
+          maintenant.isAfter(
+            debut.add(const Duration(minutes: 15)),
+          )) {
         throw Exception(
           'Le délai de confirmation de présence est dépassé ou pas encore commencé.',
         );
@@ -87,6 +94,68 @@ class _ScannerReservationPageState
     }
   }
 
+  // Choisir une image QR Code depuis la galerie
+  Future<void> choisirImageQR() async {
+    try {
+      final picker = ImagePicker();
+
+      final image = await picker.pickImage(
+        source: ImageSource.gallery,
+      );
+
+      if (image == null) return;
+
+      await controller.stop();
+
+      final capture = await controller.analyzeImage(image.path);
+
+      if (!mounted) return;
+
+      if (capture == null || capture.barcodes.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Aucun QR Code trouvé dans cette image.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final id = capture.barcodes.first.rawValue;
+
+      if (id == null || id.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('QR Code invalide.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      await verifierReservation(id);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erreur de lecture de l’image : $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        await controller.start();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -94,10 +163,18 @@ class _ScannerReservationPageState
         title: const Text('Scanner QR Code'),
         backgroundColor: const Color(0xFF2457C5),
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            onPressed: choisirImageQR,
+            icon: const Icon(Icons.image),
+            tooltip: 'Choisir une image',
+          ),
+        ],
       ),
       body: Stack(
         children: [
           MobileScanner(
+            controller: controller,
             onDetect: (capture) {
               final codes = capture.barcodes;
 
@@ -128,7 +205,7 @@ class _ScannerReservationPageState
             left: 20,
             right: 20,
             child: Text(
-              'Placez le QR Code dans le cadre pour confirmer la présence.',
+              'Scannez le QR Code avec la caméra ou choisissez une image depuis la galerie.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white,

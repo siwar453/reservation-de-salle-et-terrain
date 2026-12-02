@@ -6,7 +6,6 @@ import 'package:qr_flutter/qr_flutter.dart';
 class MesReservationsPage extends StatelessWidget {
   const MesReservationsPage({super.key});
 
-  // Vérifier si la réservation peut être annulée
   bool peutAnnuler(Map<String, dynamic> data) {
     final statut = data['statut'];
     final date = data['dateReservation'];
@@ -20,19 +19,17 @@ class MesReservationsPage extends StatelessWidget {
       return false;
     }
 
-    final dateReservation = date.toDate();
+    final d = date.toDate();
 
     final debutReservation = DateTime(
-      dateReservation.year,
-      dateReservation.month,
-      dateReservation.day,
+      d.year,
+      d.month,
+      d.day,
     ).add(Duration(minutes: debut.toInt()));
 
-    final limiteAnnulation = debutReservation.subtract(
-      const Duration(hours: 1),
+    return DateTime.now().isBefore(
+      debutReservation.subtract(const Duration(hours: 1)),
     );
-
-    return DateTime.now().isBefore(limiteAnnulation);
   }
 
   Future<void> annulerReservation(
@@ -40,46 +37,10 @@ class MesReservationsPage extends StatelessWidget {
       String reservationId,
       Map<String, dynamic> data,
       ) async {
-    final statut = data['statut'];
-    final date = data['dateReservation'];
-    final debut = data['debutMinutes'];
-
-    if (statut != 'En attente' && statut != 'Confirmée') {
+    if (!peutAnnuler(data)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Cette réservation ne peut pas être annulée.'),
-        ),
-      );
-      return;
-    }
-
-    if (date is! Timestamp || debut is! num) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Informations de réservation invalides.'),
-        ),
-      );
-      return;
-    }
-
-    final dateReservation = date.toDate();
-
-    final debutReservation = DateTime(
-      dateReservation.year,
-      dateReservation.month,
-      dateReservation.day,
-    ).add(Duration(minutes: debut.toInt()));
-
-    final limiteAnnulation = debutReservation.subtract(
-      const Duration(hours: 1),
-    );
-
-    if (!DateTime.now().isBefore(limiteAnnulation)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Annulation impossible : il faut annuler au moins 1 heure avant le début.',
-          ),
         ),
       );
       return;
@@ -107,47 +68,125 @@ class MesReservationsPage extends StatelessWidget {
 
     if (confirmation != true || !context.mounted) return;
 
-    // Vérifier encore une fois la limite après confirmation
-    if (!DateTime.now().isBefore(limiteAnnulation)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Le délai autorisé pour annuler est dépassé.',
-          ),
-        ),
-      );
-      return;
-    }
-
     try {
-      final firestore = FirebaseFirestore.instance;
+      final db = FirebaseFirestore.instance;
 
-      final reservationRef = firestore
-          .collection('reservations')
-          .doc(reservationId);
+      final reservationRef =
+      db.collection('reservations').doc(reservationId);
 
-      final availabilityRef = firestore
-          .collection('reservation_availability')
-          .doc(reservationId);
+      final availabilityRef =
+      db.collection('reservation_availability').doc(reservationId);
 
-      // Modifier les deux documents ensemble
-      final batch = firestore.batch();
+      await db.runTransaction((transaction) async {
+        // Lire la réservation actuelle
+        final reservationSnapshot =
+        await transaction.get(reservationRef);
 
-      batch.update(reservationRef, {
-        'statut': 'Annulée',
+        if (!reservationSnapshot.exists) {
+          throw Exception('Réservation introuvable.');
+        }
+
+        final current = reservationSnapshot.data()!;
+
+        final statut = current['statut'];
+
+        if (statut != 'En attente' && statut != 'Confirmée') {
+          throw Exception(
+            'Cette réservation a déjà été traitée.',
+          );
+        }
+
+        final date = current['dateReservation'];
+        final debut = current['debutMinutes'];
+        final salle = current['nomSalle'];
+
+        if (date is! Timestamp ||
+            debut is! num ||
+            salle is! String) {
+          throw Exception('Informations de réservation invalides.');
+        }
+
+        final dateReservation = date.toDate();
+
+        final debutReservation = DateTime(
+          dateReservation.year,
+          dateReservation.month,
+          dateReservation.day,
+        ).add(Duration(minutes: debut.toInt()));
+
+        final limiteAnnulation = debutReservation.subtract(
+          const Duration(hours: 1),
+        );
+
+        if (!DateTime.now().isBefore(limiteAnnulation)) {
+          throw Exception(
+            'Annulation impossible : il faut annuler au moins 1 heure avant le début.',
+          );
+        }
+
+        // Construire l'identifiant du verrou
+        final dateKey =
+            '${dateReservation.year}-'
+            '${dateReservation.month.toString().padLeft(2, '0')}-'
+            '${dateReservation.day.toString().padLeft(2, '0')}';
+
+        final lockRef = db
+            .collection('reservation_locks')
+            .doc(Uri.encodeComponent('${salle}_$dateKey'));
+
+        // Lire le verrou avant toute modification
+        final lockSnapshot = await transaction.get(lockRef);
+
+        // Retirer uniquement cette réservation
+        if (lockSnapshot.exists) {
+          final lockData = lockSnapshot.data() ?? {};
+          final anciennes = lockData['reservations'];
+
+          final List<dynamic> restantes = [];
+
+          if (anciennes is List) {
+            for (final item in anciennes) {
+              if (item is Map &&
+                  item['reservationId'] == reservationId) {
+                continue;
+              }
+
+              restantes.add(item);
+            }
+          }
+
+          transaction.set(
+            lockRef,
+            {
+              'reservations': restantes,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+        }
+
+        // Modifier la réservation
+        transaction.update(reservationRef, {
+          'statut': 'Annulée',
+        });
+
+        // Modifier aussi la disponibilité
+        transaction.set(
+          availabilityRef,
+          {
+            'statut': 'Annulée',
+          },
+          SetOptions(merge: true),
+        );
       });
-
-      batch.update(availabilityRef, {
-        'statut': 'Annulée',
-      });
-
-      await batch.commit();
 
       if (!context.mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Réservation annulée avec succès.'),
+          content: Text(
+            'Réservation annulée et créneau libéré avec succès.',
+          ),
         ),
       );
     } catch (e) {
@@ -238,7 +277,6 @@ class MesReservationsPage extends StatelessWidget {
                       Text('Début : ${data['heureDebut'] ?? '--'}'),
                       Text('Fin : ${data['heureFin'] ?? '--'}'),
                       Text('Statut : $statut'),
-
                       if (statut == 'Confirmée') ...[
                         const SizedBox(height: 12),
                         const Text(

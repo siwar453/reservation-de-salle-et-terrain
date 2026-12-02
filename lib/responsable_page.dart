@@ -3,6 +3,7 @@ import 'ajouter_ressource_page.dart';
 import 'gerer_ressources_page.dart';
 import 'toutes_reservations_page.dart';
 import 'scanner_reservation_page.dart';
+import 'assistant_page.dart';
 
 class ResponsablePage extends StatelessWidget {
   const ResponsablePage({super.key});
@@ -83,7 +84,28 @@ class ResponsablePage extends StatelessWidget {
                 },
               ),
             ),
-
+// Assistant IA
+            Card(
+              child: ListTile(
+                leading: const Icon(
+                  Icons.smart_toy,
+                  color: Color(0xFF2457C5),
+                ),
+                title: const Text('Assistant IA'),
+                subtitle: const Text(
+                  'Poser vos questions sur ReservaCampus',
+                ),
+                trailing: const Icon(Icons.arrow_forward_ios),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const AssistantPage(),
+                    ),
+                  );
+                },
+              ),
+            ),
             // Scanner QR Code
             Card(
               child: ListTile(

@@ -5,13 +5,19 @@ import 'salles_page.dart';
 import 'mes_reservations_page.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'responsable_page.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
   await Firebase.initializeApp();
+
+  await FirebaseAppCheck.instance.activate(
+    androidProvider: AndroidProvider.debug,
+  );
+
   runApp(const ReservaCampus());
 }
-
 class ReservaCampus extends StatelessWidget {
   const ReservaCampus({super.key});
 
